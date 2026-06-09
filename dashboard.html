@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Chat-to-Ads Engine — Дашборд</title>
+  <style>
+    :root {
+      --bg: #f0f2f5;
+      --card: #ffffff;
+      --text: #111b21;
+      --muted: #667781;
+      --accent: #25d366;        /* WhatsApp green */
+      --accent-dark: #128c7e;
+      --bubble: #d9fdd3;
+      --border: #e9edef;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0b141a;
+        --card: #1f2c34;
+        --text: #e9edef;
+        --muted: #8696a0;
+        --accent: #25d366;
+        --accent-dark: #00a884;
+        --bubble: #005c4b;
+        --border: #2a3942;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.4;
+    }
+    header {
+      background: var(--accent-dark);
+      color: #fff;
+      padding: 16px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    header h1 { font-size: 18px; margin: 0; font-weight: 600; }
+    header .sub { font-size: 12px; opacity: .85; }
+    .wrap { max-width: 880px; margin: 0 auto; padding: 16px; }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .stat {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      text-align: center;
+    }
+    .stat .num { font-size: 32px; font-weight: 700; color: var(--accent-dark); }
+    .stat .lbl { font-size: 13px; color: var(--muted); margin-top: 4px; }
+    .toolbar {
+      display: flex; align-items: center; gap: 10px;
+      margin-bottom: 12px; flex-wrap: wrap;
+    }
+    .toolbar label { font-size: 13px; color: var(--muted); }
+    select, button {
+      font: inherit; padding: 6px 10px;
+      border-radius: 8px; border: 1px solid var(--border);
+      background: var(--card); color: var(--text); cursor: pointer;
+    }
+    button.primary { background: var(--accent-dark); color: #fff; border-color: var(--accent-dark); }
+    .chats {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      min-height: 120px;
+    }
+    .msg {
+      max-width: 80%;
+      background: var(--bubble);
+      padding: 8px 12px;
+      border-radius: 10px;
+      margin: 8px 0;
+      word-wrap: break-word;
+    }
+    .msg .who { font-size: 12px; font-weight: 600; color: var(--accent-dark); }
+    .msg .body { margin: 2px 0; }
+    .msg .time { font-size: 11px; color: var(--muted); text-align: right; }
+    .empty { color: var(--muted); text-align: center; padding: 30px 0; }
+    .dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:#9aa; margin-right:6px; }
+    .dot.on { background: var(--accent); box-shadow: 0 0 6px var(--accent); }
+    footer { text-align:center; color: var(--muted); font-size: 12px; padding: 16px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>💬➡️📈 Chat-to-Ads Engine</h1>
+      <div class="sub">WhatsApp диалоги → Meta Advantage+ аудитории</div>
+    </div>
+    <div class="sub"><span id="dot" class="dot"></span><span id="status">подключение…</span></div>
+  </header>
+
+  <div class="wrap">
+    <div class="stats">
+      <div class="stat"><div class="num" id="total">—</div><div class="lbl">Всего сообщений</div></div>
+      <div class="stat"><div class="num" id="today">—</div><div class="lbl">Сегодня</div></div>
+      <div class="stat"><div class="num" id="shown">—</div><div class="lbl">Показано</div></div>
+    </div>
+
+    <div class="toolbar">
+      <label for="limit">Показать:</label>
+      <select id="limit">
+        <option value="20">20</option>
+        <option value="50" selected>50</option>
+        <option value="100">100</option>
+        <option value="200">200</option>
+      </select>
+      <button class="primary" id="refresh">Обновить</button>
+      <label><input type="checkbox" id="auto" checked /> Авто (5с)</label>
+    </div>
+
+    <div class="chats" id="chats">
+      <div class="empty">Загрузка…</div>
+    </div>
+  </div>
+
+  <footer>Открой <code>analyze.py</code>, чтобы собрать промпт для Meta AI · Chat-to-Ads Engine</footer>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let timer = null;
+
+    function fmtTime(ts) {
+      try {
+        const d = new Date(ts * 1000);
+        return d.toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+      } catch { return ""; }
+    }
+
+    function setStatus(ok) {
+      $("dot").className = "dot" + (ok ? " on" : "");
+      $("status").textContent = ok ? "сервер на связи" : "нет связи";
+    }
+
+    async function load() {
+      const limit = $("limit").value;
+      try {
+        const [statsRes, expRes] = await Promise.all([
+          fetch("/stats"),
+          fetch("/export?limit=" + limit),
+        ]);
+        const stats = await statsRes.json();
+        const exp = await expRes.json();
+        setStatus(true);
+
+        $("total").textContent = stats.total ?? 0;
+        $("today").textContent = stats.today ?? 0;
+
+        const chats = exp.chats || [];
+        $("shown").textContent = chats.length;
+
+        const box = $("chats");
+        if (!chats.length) {
+          box.innerHTML = '<div class="empty">Пока нет сообщений. Отправьте тест на свой WhatsApp-номер.</div>';
+          return;
+        }
+        // newest at bottom (chronological)
+        box.innerHTML = chats.map(c => `
+          <div class="msg">
+            <div class="who">${escapeHtml(c.wa_id || "—")}</div>
+            <div class="body">${escapeHtml(c.text || "")}</div>
+            <div class="time">${fmtTime(c.ts)}</div>
+          </div>`).join("");
+      } catch (e) {
+        setStatus(false);
+      }
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, m => (
+        { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]
+      ));
+    }
+
+    function setupAuto() {
+      if (timer) { clearInterval(timer); timer = null; }
+      if ($("auto").checked) timer = setInterval(load, 5000);
+    }
+
+    $("refresh").addEventListener("click", load);
+    $("limit").addEventListener("change", load);
+    $("auto").addEventListener("change", setupAuto);
+
+    load();
+    setupAuto();
+  </script>
+</body>
+</html>

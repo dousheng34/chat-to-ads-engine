@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, Request, Response
-from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, HTMLResponse, FileResponse
 
 # ---------------------------------------------------------------------------
 # Configuration
@@ -175,15 +175,25 @@ async def stats():
     return JSONResponse({"total": total, "today": today})
 
 
-@app.get("/")
+@app.get("/", response_class=HTMLResponse)
 async def root():
-    """Friendly index so a bare GET / does not 404."""
+    """Serve the HTML dashboard at the root URL."""
+    dashboard = os.path.join(os.path.dirname(__file__), "dashboard.html")
+    if os.path.exists(dashboard):
+        return FileResponse(dashboard)
+    # Fallback if the dashboard file is missing
     return JSONResponse(
         {
             "service": "Chat-to-Ads Engine",
-            "endpoints": ["/webhook", "/export?limit=50", "/stats"],
+            "endpoints": ["/webhook", "/export?limit=50", "/stats", "/dashboard"],
         }
     )
+
+
+@app.get("/dashboard", response_class=HTMLResponse)
+async def dashboard():
+    """Alias route for the dashboard."""
+    return FileResponse(os.path.join(os.path.dirname(__file__), "dashboard.html"))
 
 
 if __name__ == "__main__":
